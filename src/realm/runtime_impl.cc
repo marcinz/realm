@@ -38,6 +38,8 @@
 
 // create xd message and update bytes read/write messages
 #include "realm/transfer/addrsplit_channel.h"
+
+#include <cstdio>
 #include "realm/transfer/channel.h"
 #include "realm/transfer/memcpy_channel.h"
 #include "realm/transfer/channel_disk.h"
@@ -1296,7 +1298,11 @@ namespace Realm {
       }
     }
 
+    std::fprintf(stderr, "[realm-diag] RuntimeImpl::configure_from_command_line calling create_network_modules\n");
+    std::fflush(stderr);
     module_registrar.create_network_modules(network_modules, &local_argc, &local_argv);
+    std::fprintf(stderr, "[realm-diag] RuntimeImpl::configure_from_command_line finished create_network_modules\n");
+    std::fflush(stderr);
 
     if(argc)
       *argc = local_argc;

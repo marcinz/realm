@@ -23,6 +23,8 @@
 #include "realm/mem_impl.h"
 #include "realm/logging.h"
 
+#include <cstdio>
+
 #ifdef REALM_USE_CUDA
 #include "realm/cuda/cuda_module.h"
 #include "realm/cuda/cuda_internal.h"
@@ -1244,7 +1246,10 @@ namespace Realm {
     if(payload_bytes > 0) {
       gex_event_opaque_t dummy;
       gex_event_opaque_t *lc_opt = &dummy;
-      gex_flags_t flags = 0;
+  std::fprintf(stderr, "[realm-diag] GASNetEXInternal::init begin\n");
+  std::fflush(stderr);
+
+  gex_flags_t flags = 0;
       size_t max_payload = gex_wrapper_handle.max_request_medium(
           internal->eps[src_ep_index], tgt_rank, tgt_ep_index, hdr_bytes, lc_opt, flags);
       if(payload_bytes > max_payload) {
@@ -3168,12 +3173,16 @@ namespace Realm {
 
   bool GASNetEXInternal::init(int *argc, const char ***argv)
   {
+    std::fprintf(stderr, "[realm-diag] GASNetEXInternal::init begin\n");
+    std::fflush(stderr);
+
     gex_flags_t flags = 0;
     // NOTE: we do NOT set GEX_FLAG_USES_GASNET1 here - we're going to try to
     //  avoid any use of the legacy entry points
     gex_ep_opaque_t prim_ep = GEX_WRAPPER_EP_INVALID;
     int ret = 0;
     gex_wrapper_handle.handle_size = sizeof(gex_wrapper_handle);
+
 #ifdef REALM_USE_GASNETEX_WRAPPER
     static const char default_gex_wrapper_name[] = "librealm_gex_wrapper.so";
     const char *gex_wrapper_name = getenv("REALM_GASNETEX_WRAPPER");
@@ -3184,9 +3193,14 @@ namespace Realm {
       gex_wrapper_name = default_gex_wrapper_name;
     }
 
+    std::fprintf(stderr, "[realm-diag] Loading gex wrapper: %s\n", gex_wrapper_name);
+    std::fflush(stderr);
     log_gex.debug("Loading gex wrapper: %s", gex_wrapper_name);
     librealm_gex_wrapper_handle = dlopen(gex_wrapper_name, RTLD_NOW);
     if(librealm_gex_wrapper_handle == nullptr) {
+      const char *dlopen_error = dlerror();
+      std::fprintf(stderr, "[realm-diag] dlopen failed: %s\n", dlopen_error ? dlopen_error : "<null>");
+      std::fflush(stderr);
       log_gex.error("Failed to load gex wrapper at %s", gex_wrapper_name);
       goto Error;
     }
@@ -3195,17 +3209,24 @@ namespace Realm {
         dlsym(librealm_gex_wrapper_handle, "realm_gex_wrapper_init"));
     if(realm_gex_wrapper_init_fnptr == nullptr) {
       const char *dlsym_error = dlerror();
+      std::fprintf(stderr, "[realm-diag] dlsym failed: %s\n", dlsym_error ? dlsym_error : "<null>");
+      std::fflush(stderr);
       log_gex.error("Cannot load wrapper entry symbol: %s\n", dlsym_error);
       dlclose(librealm_gex_wrapper_handle);
       goto Error;
     }
     if(0 != realm_gex_wrapper_init_fnptr(&gex_wrapper_handle)) {
+      std::fprintf(stderr, "[realm-diag] realm_gex_wrapper_init returned non-zero\n");
+      std::fflush(stderr);
       log_gex.error("Failed to initialize gex wrapper");
       goto Error;
     }
 #else
     realm_gex_wrapper_init(&gex_wrapper_handle);
 #endif
+
+    std::fprintf(stderr, "[realm-diag] Wrapper initialization complete, calling gex_client_init\n");
+    std::fflush(stderr);
 
     // stick a pointer to ourselves in the endpoint CData so that handlers
     //  can find us
@@ -3222,6 +3243,8 @@ namespace Realm {
         &client, &prim_ep, &prim_tm, &prim_rank, &prim_size, "realm-gex", argc,
         const_cast<char ***>(argv), flags, &gex_callback_handle);
     if(ret != GEX_WRAPPER_OK) {
+      std::fprintf(stderr, "[realm-diag] gex_client_init returned %d\n", ret);
+      std::fflush(stderr);
       REPORT_GEX_ERROR(Logger::LEVEL_INFO, "gex_client_init", ret);
       goto Error;
     }
@@ -3246,6 +3269,8 @@ namespace Realm {
 
     return true;
   Error:
+    std::fprintf(stderr, "[realm-diag] GASNetEXInternal::init falling through Error label\n");
+    std::fflush(stderr);
     detach();
     return false;
   }

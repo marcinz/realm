@@ -22,6 +22,8 @@
 #include "realm/logging.h"
 #include "realm/activemsg.h"
 
+#include <cstdio>
+
 #ifdef REALM_USE_DLFCN
 #include <dlfcn.h>
 #endif
@@ -626,9 +628,11 @@ namespace Realm {
 #endif
 
   // called by the runtime during init - these may change the command line!
-  void ModuleRegistrar::create_network_modules(std::vector<NetworkModule *> &modules,
-                                               int *argc, const char ***argv)
-  {
+void ModuleRegistrar::create_network_modules(std::vector<NetworkModule *> &modules,
+                                             int *argc, const char ***argv)
+{
+    std::fprintf(stderr, "[realm-diag] ModuleRegistrar::create_network_modules begin\n");
+    std::fflush(stderr);
     // iterate over the network module list, trying to create each module
     // if need_loopback == false, it means a network module has been created
     bool need_loopback = true;
@@ -667,8 +671,12 @@ namespace Realm {
                     << '\'' << std::endl;
           abort();
         }
+        std::fprintf(stderr, "[realm-diag] Attempting to create network module '%s'\n", name.c_str());
+        std::fflush(stderr);
         NetworkModule *m = it->second->create_network_module(runtime, argc, argv);
         if(m == NULL) {
+          std::fprintf(stderr, "[realm-diag] create_network_module('%s') returned null\n", name.c_str());
+          std::fflush(stderr);
           std::cerr << "Unable to create specified registered network module '" << name
                     << '\'' << std::endl;
           abort();
