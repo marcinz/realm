@@ -127,6 +127,58 @@ void omp_set_num_threads(int num_threads)
 
 // runtime API calls used by compiler to interact with GOMP-style runtime
 #ifdef REALM_OPENMP_GOMP_SUPPORT
+
+namespace {
+
+  inline void realm_gomp_parallel_start_impl(void (*fnptr)(void *data), void *data,
+                                             int nthreads)
+  {
+    // printf("GOMP_parallel_start(%p, %p, %d)\n", fnptr, data, nthreads);
+    Realm::ThreadPool::WorkerInfo *wi = Realm::ThreadPool::get_worker_info(true);
+    if(!wi)
+      return;
+
+    std::set<int> worker_ids;
+    wi->pool->claim_workers(nthreads - 1, worker_ids);
+    int act_threads = 1 + worker_ids.size();
+
+    Realm::ThreadPool::WorkItem *work = new Realm::ThreadPool::WorkItem(act_threads);
+    wi->push_work_item(work);
+
+    wi->thread_id = 0;
+    wi->num_threads = act_threads;
+    int idx = 1;
+    for(std::set<int>::const_iterator it = worker_ids.begin(); it != worker_ids.end();
+        ++it) {
+      wi->pool->start_worker(*it, idx, act_threads, fnptr, data, work);
+      idx++;
+    }
+    // in GOMP, the master thread runs fnptr itself, so we just return
+  }
+
+  inline void realm_gomp_parallel_end_impl(void)
+  {
+    // printf("GOMP_parallel_end()\n");
+    Realm::ThreadPool::WorkerInfo *wi = Realm::ThreadPool::get_worker_info(false);
+    // if this isn't called from a openmp-enabled thread, we already
+    //  complained above
+    if(!wi)
+      return;
+
+    Realm::ThreadPool::WorkItem *work = wi->pop_work_item();
+    assert(work != 0);
+    // make sure all workers have finished
+    if(work->remaining_workers.fetch_sub_acqrel(1) > 1) {
+      log_omp.info() << "waiting for workers to complete";
+      while(work->remaining_workers.load_acquire() > 0) {
+        std::this_thread::yield();
+      }
+    }
+    delete work;
+  }
+
+}; // namespace
+
 extern "C" {
 
 using namespace Realm;
@@ -134,58 +186,22 @@ using namespace Realm;
 REALM_PUBLIC_API
 void GOMP_parallel_start(void (*fnptr)(void *data), void *data, int nthreads)
 {
-  // printf("GOMP_parallel_start(%p, %p, %d)\n", fnptr, data, nthreads);
-  Realm::ThreadPool::WorkerInfo *wi = Realm::ThreadPool::get_worker_info(true);
-  if(!wi)
-    return;
-
-  std::set<int> worker_ids;
-  wi->pool->claim_workers(nthreads - 1, worker_ids);
-  int act_threads = 1 + worker_ids.size();
-
-  ThreadPool::WorkItem *work = new ThreadPool::WorkItem(act_threads);
-  wi->push_work_item(work);
-
-  wi->thread_id = 0;
-  wi->num_threads = act_threads;
-  int idx = 1;
-  for(std::set<int>::const_iterator it = worker_ids.begin(); it != worker_ids.end();
-      ++it) {
-    wi->pool->start_worker(*it, idx, act_threads, fnptr, data, work);
-    idx++;
-  }
-  // in GOMP, the master thread runs fnptr itself, so we just return
+  realm_gomp_parallel_start_impl(fnptr, data, nthreads);
 }
 
 REALM_PUBLIC_API
 void GOMP_parallel_end(void)
 {
-  // printf("GOMP_parallel_end()\n");
-  Realm::ThreadPool::WorkerInfo *wi = Realm::ThreadPool::get_worker_info(false);
-  // if this isn't called from a openmp-enabled thread, we already
-  //  complained above
-  if(!wi)
-    return;
-
-  ThreadPool::WorkItem *work = wi->pop_work_item();
-  assert(work != 0);
-  // make sure all workers have finished
-  if(work->remaining_workers.fetch_sub_acqrel(1) > 1) {
-    log_omp.info() << "waiting for workers to complete";
-    while(work->remaining_workers.load_acquire() > 0) {
-      std::this_thread::yield();
-    }
-  }
-  delete work;
+  realm_gomp_parallel_end_impl();
 }
 
 REALM_PUBLIC_API
 void GOMP_parallel(void (*fnptr)(void *data), void *data, unsigned nthreads,
                    unsigned int flags)
 {
-  GOMP_parallel_start(fnptr, data, nthreads);
+  realm_gomp_parallel_start_impl(fnptr, data, static_cast<int>(nthreads));
   fnptr(data);
-  GOMP_parallel_end();
+  realm_gomp_parallel_end_impl();
 }
 
 REALM_PUBLIC_API
