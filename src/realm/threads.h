@@ -167,6 +167,7 @@ namespace Realm {
     static Thread *self(void);
     static void abort(void);
     static void yield(void);
+    static bool get_current_stack_bounds(void **stack_base, size_t *stack_size);
 
     // called from within thread to indicate the association of an Operation with the
     // thread
@@ -224,6 +225,7 @@ namespace Realm {
 
     // send an asynchronous notification to the thread
     virtual void alert_thread(void) = 0;
+    virtual bool get_stack_bounds(void **stack_base, size_t *stack_size) const;
 
     atomic<State> state;
     ThreadScheduler *scheduler;
