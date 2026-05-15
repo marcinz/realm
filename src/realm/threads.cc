@@ -768,21 +768,9 @@ namespace Realm {
     }
   }
 
-  bool Thread::get_current_stack_bounds(void **stack_base, size_t *stack_size)
-  {
-    if(stack_base)
-      *stack_base = nullptr;
-    if(stack_size)
-      *stack_size = 0;
-
-    Thread *thread = Thread::self();
-    if(thread == nullptr)
-      return false;
-
-    return thread->get_stack_bounds(stack_base, stack_size);
-  }
-
-  bool Thread::get_stack_bounds(void **stack_base, size_t *stack_size) const
+#ifndef REALM_USE_USER_THREADS
+  REALM_PUBLIC_API bool get_current_thread_stack_bounds(void **stack_base,
+                                                        size_t *stack_size)
   {
     if(stack_base)
       *stack_base = nullptr;
@@ -790,6 +778,7 @@ namespace Realm {
       *stack_size = 0;
     return false;
   }
+#endif
 
   // changes the priority of the thread (and, by extension, the operation it
   //   is working on)
@@ -1390,12 +1379,11 @@ namespace Realm {
 
     virtual void join(void);
     virtual void detach(void);
+    bool get_stack_bounds(void **stack_base, size_t *stack_size) const;
 
     static void user_switch(UserThread *switch_to);
 
   protected:
-    virtual bool get_stack_bounds(void **stack_base, size_t *stack_size) const;
-
 #if defined(REALM_ON_LINUX) || defined(REALM_ON_MACOS) || defined(REALM_ON_FREEBSD)
     REALM_ATTR_NORETURN(static void uthread_entry(void));
 #endif
@@ -1605,6 +1593,21 @@ namespace Realm {
 #else
     return false;
 #endif
+  }
+
+  REALM_PUBLIC_API bool get_current_thread_stack_bounds(void **stack_base,
+                                                        size_t *stack_size)
+  {
+    if(stack_base)
+      *stack_base = nullptr;
+    if(stack_size)
+      *stack_size = 0;
+
+    UserThread *thread = ThreadLocal::current_user_thread;
+    if(thread == nullptr)
+      return false;
+
+    return thread->get_stack_bounds(stack_base, stack_size);
   }
 
   /*static*/ void UserThread::user_switch(UserThread *switch_to)
